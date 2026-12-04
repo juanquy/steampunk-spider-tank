@@ -1,0 +1,22 @@
+[project]
+name = "robotics"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "juanquy", email = "juanquy@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "build123d>=0.13.0",
+    "mujoco>=4.0.1",
+    "ocp-viewer>=1.4.0",
+    "ocp-vscode>=4.4.0",
+]
+
+[project.scripts]
+robotics = "robotics:main"
+
+[build-system]
+requires = ["uv_build>=0.12.9,<0.13.0"]
+build-backend = "uv_build"
