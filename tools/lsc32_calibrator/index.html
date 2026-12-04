@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LOBOT LSC-32 — Steampunk Spider-Tank Servo Mapper & Centering Tool</title>
+  <style>
+    :root { --bg:#161311; --panel:#221d19; --border:#4a3b2c; --brass:#d4a24c; --copper:#c46d3b; --text:#f3ece1; --muted:#b5a795; --warn:#e05252; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { display:flex; align-items:center; justify-content:space-between; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; gap:10px; }
+    header h1 { margin:0; font-size:18px; color:var(--brass); }
+    .toolbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+    select, button { background:#2d2620; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:7px 12px; font-size:13px; cursor:pointer; }
+    button.primary { background:var(--brass); color:#1a140d; font-weight:700; border-color:var(--brass); }
+    button.copper { background:var(--copper); color:#fff; font-weight:600; border-color:var(--copper); }
+    button:hover { filter:brightness(1.12); }
+    .layout { display:grid; grid-template-columns: 440px 1fr; gap:16px; padding:16px; max-width:1440px; margin:0 auto; }
+    @media (max-width: 980px) { .layout { grid-template-columns: 1fr; } }
+    .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:14px; }
+    .board-wrap { position:relative; width:100%; border-radius:8px; overflow:hidden; border:1px solid var(--border); }
+    .board-wrap img { display:block; width:100%; height:auto; }
+    .pin-dot { position:absolute; width:24px; height:24px; margin:-12px 0 0 -12px; border-radius:50%; background:rgba(212,162,76,0.88); color:#111; font-size:11px; font-weight:800; display:flex; align-items:center; justify-content:center; cursor:pointer; border:2px solid #fff; transition:transform 0.15s; }
+    .pin-dot:hover { transform:scale(1.2); }
+    .pin-dot.active { background:#2ad4ff; transform:scale(1.3); box-shadow:0 0 14px #2ad4ff; z-index:5; }
+    .pin-dot.warn { background:var(--warn); color:#fff; }
+    .legend { margin-top:10px; font-size:12px; color:var(--muted); line-height:1.5; }
+    .warn-box { margin-top:10px; padding:10px; border-radius:8px; background:rgba(224,82,82,0.14); border:1px solid var(--warn); font-size:12.5px; color:#ffd6d6; }
+    .status-bar { margin-top:10px; font-family:monospace; font-size:12px; color:#9bd8ff; background:#14110f; padding:8px; border-radius:6px; overflow-x:auto; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { padding:7px 6px; border-bottom:1px solid #312922; text-align:left; }
+    th { color:var(--brass); font-size:12px; text-transform:uppercase; }
+    tr.selected { background:rgba(42,212,255,0.12); }
+    input[type="range"] { width:135px; accent-color:var(--brass); }
+    input[type="number"] { width:60px; background:#151210; color:var(--text); border:1px solid var(--border); border-radius:4px; padding:3px 5px; }
+    .badge { display:inline-block; padding:2px 6px; border-radius:4px; font-size:11px; font-weight:700; background:#352c24; color:var(--brass); }
+    .badge.mg90 { background:var(--warn); color:#fff; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Steampunk Spider-Tank — LOBOT LSC-32 Servo Mapper &amp; Centering Tool</h1>
+    <div class="toolbar">
+      <select id="portSelect"><option value="DRY-RUN">DRY-RUN (No Hardware)</option></select>
+      <button onclick="refreshPorts()">Refresh Ports</button>
+      <button class="copper" onclick="connectPort()">Connect (9600)</button>
+      <button class="primary" onclick="centerAll()">Center ALL 16 Servos (1500 µs)</button>
+      <button onclick="saveCalibration()">Save calibration.json</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <div class="card">
+      <h3 style="margin:0 0 8px 0; color:var(--brass);">LSC-32 Board Pin Map (Click a Channel)</h3>
+      <div class="board-wrap" id="boardWrap">
+        <img src="lsc32_board.jpg" alt="LOBOT LSC-32 Board" />
+      </div>
+      <div class="legend">
+        <strong>3-Pin Wire Orientation (on every channel):</strong><br/>
+        • <b>Innermost pin (White header):</b> Signal (Yellow / White)<br/>
+        • <b>Middle pin:</b> +V Power (Red, 7.4V 2S rail)<br/>
+        • <b>Outermost pin:</b> GND (Black / Brown)
+      </div>
+      <div class="warn-box">
+        <strong>Channel 16 (MG90S Claw Servo — 5V ONLY!):</strong><br/>
+        Plug <b>ONLY the Orange/Yellow Signal wire</b> into LSC-32 Ch 16.<br/>
+        Connect the MG90S <b>Red (+5V) &amp; Brown (GND)</b> wires to <b>RasAdapter 5A V1.0</b> so the 7.4V 2S servo rail does not burn out the MG90S!
+      </div>
+      <div class="status-bar" id="statusBar">Ready (DRY-RUN mode). Click any channel or "Center ALL".</div>
+    </div>
+
+    <div class="card" style="overflow-x:auto;">
+      <table>
+        <thead>
+          <tr>
+            <th>Ch</th><th>Joint Name</th><th>Servo</th><th>Pulse (µs)</th><th>Trim</th><th>Inv</th><th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="servoRows"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    // Channel definitions + percentage (x%, y%) pin positions on cropped lsc32_board.jpg
+    const SERVOS = [
+      { ch: 1,  name: "fl_hip_yaw",    label: "FL Hip Yaw",    type: "LDX-218", x: 9,  y: 74 },
+      { ch: 2,  name: "fl_hip_pitch",  label: "FL Hip Pitch",  type: "LDX-218", x: 9,  y: 69 },
+      { ch: 3,  name: "fl_knee_pitch", label: "FL Knee Pitch", type: "LDX-218", x: 9,  y: 64 },
+      { ch: 4,  name: "fr_hip_yaw",    label: "FR Hip Yaw",    type: "LDX-218", x: 9,  y: 59 },
+      { ch: 5,  name: "fr_hip_pitch",  label: "FR Hip Pitch",  type: "LDX-218", x: 9,  y: 47 },
+      { ch: 6,  name: "fr_knee_pitch", label: "FR Knee Pitch", type: "LDX-218", x: 9,  y: 42 },
+      { ch: 7,  name: "rl_hip_yaw",    label: "RL Hip Yaw",    type: "LDX-218", x: 9,  y: 37 },
+      { ch: 8,  name: "rl_hip_pitch",  label: "RL Hip Pitch",  type: "LDX-218", x: 9,  y: 32 },
+      { ch: 9,  name: "rl_knee_pitch", label: "RL Knee Pitch", type: "LDX-218", x: 9,  y: 27 },
+      { ch: 10, name: "rr_hip_yaw",    label: "RR Hip Yaw",    type: "LDX-218", x: 24, y: 12 },
+      { ch: 11, name: "rr_hip_pitch",  label: "RR Hip Pitch",  type: "LDX-218", x: 28, y: 12 },
+      { ch: 12, name: "rr_knee_pitch", label: "RR Knee Pitch", type: "LDX-218", x: 32, y: 12 },
+      { ch: 13, name: "arm_yaw",       label: "Arm Yaw (Nose)",type: "LDX-227", x: 36, y: 12 },
+      { ch: 14, name: "arm_shoulder",  label: "Arm Shoulder",  type: "LDX-218", x: 40, y: 12 },
+      { ch: 15, name: "turret_pan",    label: "Turret Pan",    type: "LDX-227", x: 44, y: 12 },
+      { ch: 16, name: "claw_mg90s",    label: "Claw (5V ONLY)",type: "MG90S",   x: 59, y: 9  },
+    ];
+
+    const state = {};
+    let selectedCh = 1;
+
+    function setStatus(msg) { document.getElementById("statusBar").textContent = msg; }
+
+    function selectChannel(ch) {
+      selectedCh = ch;
+      document.querySelectorAll(".pin-dot").forEach(el => el.classList.toggle("active", +el.dataset.ch === ch));
+      document.querySelectorAll("#servoRows tr").forEach(el => el.classList.toggle("selected", +el.dataset.ch === ch));
+    }
+
+    async function sendMoves(moves, time_ms = 250) {
+      const res = await fetch("/api/move", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moves, time_ms })
+      });
+      const data = await res.json();
+      if (data.ok) setStatus(`${data.dry_run ? "[DRY-RUN]" : "[LIVE]"} TX: ${data.hex}`);
+      else setStatus("Error: " + data.error);
+    }
+
+    function moveOne(ch, us, time_ms = 180) {
+      const s = state[ch];
+      s.us = us;
+      document.getElementById(`val_${ch}`).textContent = us;
+      document.getElementById(`rng_${ch}`).value = us;
+      selectChannel(ch);
+      sendMoves([{ ch, us: us + s.trim_us }], time_ms);
+    }
+
+    function wiggle(ch) {
+      const base = 1500 + state[ch].trim_us;
+      selectChannel(ch);
+      sendMoves([{ ch, us: base + 140 }], 220);
+      setTimeout(() => sendMoves([{ ch, us: base - 140 }], 320), 260);
+      setTimeout(() => sendMoves([{ ch, us: base }], 250), 620);
+    }
+
+    function centerAll() {
+      const moves = SERVOS.map(s => {
+        state[s.ch].us = 1500;
+        document.getElementById(`val_${s.ch}`).textContent = 1500;
+        document.getElementById(`rng_${s.ch}`).value = 1500;
+        return { ch: s.ch, us: 1500 + state[s.ch].trim_us };
+      });
+      sendMoves(moves, 450);
+    }
+
+    async function refreshPorts() {
+      const res = await fetch("/api/ports");
+      const data = await res.json();
+      const sel = document.getElementById("portSelect");
+      sel.innerHTML = `<option value="DRY-RUN">DRY-RUN (No Hardware)</option>`;
+      for (const p of data.ports) {
+        sel.innerHTML += `<option value="${p.device}">${p.device} — ${p.description}</option>`;
+      }
+      sel.value = data.current || "DRY-RUN";
+      setStatus(`Ports refreshed (${data.ports.length} serial device(s) found).`);
+    }
+
+    async function connectPort() {
+      const port = document.getElementById("portSelect").value;
+      const res = await fetch("/api/connect", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ port, baudrate: 9600 })
+      });
+      const data = await res.json();
+      setStatus(data.ok ? `Connected: ${data.port}` : `Connect failed: ${data.error}`);
+    }
+
+    async function saveCalibration() {
+      const calibration = {};
+      for (const s of SERVOS) {
+        calibration[s.name] = { channel: s.ch, trim_us: state[s.ch].trim_us, invert: state[s.ch].invert };
+      }
+      const res = await fetch("/api/save_calibration", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ calibration })
+      });
+      const data = await res.json();
+      setStatus(data.ok ? `Saved calibration to ${data.path}` : `Save error: ${data.error}`);
+    }
+
+    async function init() {
+      const calRes = await fetch("/api/calibration");
+      const calData = await calRes.json();
+      const wrap = document.getElementById("boardWrap");
+      const tbody = document.getElementById("servoRows");
+
+      for (const s of SERVOS) {
+        const saved = (calData.calibration && calData.calibration[s.name]) || { trim_us: 0, invert: false };
+        state[s.ch] = { us: 1500, trim_us: saved.trim_us || 0, invert: !!saved.invert };
+
+        const dot = document.createElement("div");
+        dot.className = "pin-dot" + (s.ch === 16 ? " warn" : "");
+        dot.style.left = s.x + "%";
+        dot.style.top = s.y + "%";
+        dot.dataset.ch = s.ch;
+        dot.title = `Ch ${s.ch}: ${s.label} (${s.type})`;
+        dot.textContent = s.ch;
+        dot.onclick = () => selectChannel(s.ch);
+        wrap.appendChild(dot);
+
+        const tr = document.createElement("tr");
+        tr.dataset.ch = s.ch;
+        tr.onclick = () => selectChannel(s.ch);
+        tr.innerHTML = `
+          <td><strong>${s.ch}</strong></td>
+          <td>${s.label}</td>
+          <td><span class="badge ${s.type === 'MG90S' ? 'mg90' : ''}">${s.type}</span></td>
+          <td>
+            <input id="rng_${s.ch}" type="range" min="500" max="2500" value="1500" oninput="moveOne(${s.ch}, +this.value, 60)" />
+            <span id="val_${s.ch}">1500</span>
+          </td>
+          <td><input type="number" min="-150" max="150" value="${state[s.ch].trim_us}" onchange="state[${s.ch}].trim_us=+this.value; moveOne(${s.ch}, state[${s.ch}].us, 120)" /></td>
+          <td><input type="checkbox" ${state[s.ch].invert ? 'checked' : ''} onchange="state[${s.ch}].invert=this.checked" /></td>
+          <td>
+            <button onclick="event.stopPropagation(); moveOne(${s.ch}, 1500, 250)">Center</button>
+            <button onclick="event.stopPropagation(); wiggle(${s.ch})">Wiggle</button>
+          </td>`;
+        tbody.appendChild(tr);
+      }
+      selectChannel(1);
+      refreshPorts();
+    }
+
+    init();
+  </script>
+</body>
+</html>

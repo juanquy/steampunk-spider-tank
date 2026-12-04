@@ -12,6 +12,7 @@ dependencies = [
     "mujoco>=4.0.1",
     "ocp-viewer>=1.4.0",
     "ocp-vscode>=4.4.0",
+    "pyserial>=3.5",
 ]
 
 [project.scripts]

@@ -102,11 +102,19 @@ def make_claw_jaw(is_drive: bool = True, tol: PrintTolerances = PrintTolerances(
     gear = _spur_gear_blank(pitch_r=pitch_r, teeth=12, thickness=thick)
 
     with BuildPart() as jaw:
-        # Sweeping steampunk pincer finger extending from gear hub
+        # Sweeping steampunk pincer finger extending from gear hub (flat bottom at z=0 for support-free K1C print)
         with Locations((0, 0, 0)):
             Box(42.0, 10.0, thick, align=(Align.MIN, Align.CENTER, Align.MIN))
-        with Locations((38.0, -4.0, 0)):
-            Box(18.0, 8.0, thick, align=(Align.MIN, Align.CENTER, Align.MIN)).rotate(Axis.Z, -22)
+        # Bold inward front catch-hook tip (prevents round bottles/balls from sliding forward)
+        with Locations((40.0, -4.5, 0)):
+            Box(20.0, 9.0, 10.0, align=(Align.MIN, Align.CENTER, Align.MIN)).rotate(Axis.Z, -32)
+
+        # Taller (10 mm) serrated inner grip pad along the pincer face (doubles contact area for cylinders/cubes)
+        with Locations((32.0, -3.5, 0)):
+            Box(22.0, 3.5, 10.0, align=(Align.CENTER, Align.CENTER, Align.MIN))
+        for gx in (24.0, 28.5, 33.0, 37.5, 42.0):
+            with Locations((gx, -5.8, 0)):
+                Box(2.2, 2.2, 10.0, align=(Align.CENTER, Align.CENTER, Align.MIN))
 
         # M3 center pivot bore
         Cylinder(

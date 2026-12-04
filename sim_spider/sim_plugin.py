@@ -175,7 +175,7 @@ class SimPlugin(plugin.SimPlugin):
             mass=0.02,
             rgba=copper,
         )
-        # Front US-100 ultrasonic goggle eyes
+        # Front US-100 ultrasonic goggle eyes + raycast site
         for ey in (-0.013, 0.013):
             body.add_geom(
                 name=f"us100_eye_{ey:+.3f}",
@@ -186,6 +186,7 @@ class SimPlugin(plugin.SimPlugin):
                 mass=0.01,
                 rgba=brass,
             )
+        body.add_site(name="us100_site", pos=[0.096, 0.0, -0.015], size=[0.003, 0.003, 0.003])
 
         # 4x 3-DOF Spider Legs (monolithic body corner cavities + H3 brackets + CAD shins)
         leg_defs = (
@@ -325,6 +326,20 @@ class SimPlugin(plugin.SimPlugin):
             mass=0.04,
             rgba=bronze,
         )
+        forearm.add_geom(
+            name="claw_palm_pad",
+            type=mujoco.mjtGeom.mjGEOM_BOX,
+            pos=[0.050, 0.0, 0.007],
+            size=[0.003, 0.010, 0.014],
+            mass=0.003,
+            rgba=gunmetal,
+            priority=1,
+            friction=[4.0, 0.20, 0.10],
+            solref=[0.003, 1.0],
+            solimp=[0.98, 0.995, 0.0005, 0.5, 2.0],
+            contype=1,
+            conaffinity=1,
+        )
         for side_name, fy, fz, mesh_n, eul in (
             ("left", 0.0105, 0.0045, "claw_jaw_drive_mesh", [0.0, 0.0, 0.0]),
             ("right", -0.0105, 0.0105, "claw_jaw_driven_mesh", [math.pi, 0.0, 0.0]),
@@ -334,14 +349,42 @@ class SimPlugin(plugin.SimPlugin):
                 name=f"claw_{side_name}",
                 type=mujoco.mjtJoint.mjJNT_HINGE,
                 axis=[0, 0, 1],
-                range=[-0.1, 0.7],
+                range=[-0.35, 0.75],
             )
+            # Visual STL jaw mesh (contype=0 so convex hull doesn't push objects out)
             finger.add_geom(
                 name=f"claw_{side_name}_g",
                 type=mujoco.mjtGeom.mjGEOM_MESH,
                 meshname=mesh_n,
-                mass=0.015,
+                mass=0.012,
                 rgba=brass,
+            )
+            # High-friction stiff rubberized inner grip pad + front hook tip (prevents V-ejection)
+            finger.add_geom(
+                name=f"claw_{side_name}_pad",
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=[0.034, -0.003, 0.003],
+                size=[0.018, 0.003, 0.014],
+                mass=0.004,
+                rgba=gunmetal,
+                priority=1,
+                friction=[4.0, 0.15, 0.08],
+                solref=[0.003, 1.0],
+                solimp=[0.98, 0.995, 0.0005, 0.5, 2.0],
+                contype=1,
+                conaffinity=1,
+            )
+            finger.add_geom(
+                name=f"claw_{side_name}_tip",
+                type=mujoco.mjtGeom.mjGEOM_BOX,
+                pos=[0.051, -0.007, 0.003],
+                size=[0.004, 0.006, 0.014],
+                mass=0.002,
+                rgba=gunmetal,
+                priority=1,
+                friction=[4.0, 0.15, 0.08],
+                solref=[0.003, 1.0],
+                solimp=[0.98, 0.995, 0.0005, 0.5, 2.0],
                 contype=1,
                 conaffinity=1,
             )
@@ -385,21 +428,78 @@ class SimPlugin(plugin.SimPlugin):
             mass=0.009,
             rgba=crimson,
         )
+        # Simulated Pi AI Camera (63 deg FOV) + XT-S1 laser ToF raycast site
+        turret_head.add_camera(
+            name="turret_cam",
+            pos=[0.028, 0.0105, 0.017],
+            euler=[0.0, -math.pi / 2.0, -math.pi / 2.0],
+            fovy=52.0,
+        )
+        turret_head.add_site(name="xt_s1_site", pos=[0.025, -0.0125, 0.017], size=[0.003, 0.003, 0.003])
 
-        # Grabbable target object on the floor
-        target = world.add_body(name="target_cube", pos=[0.30, 0.0, 0.022])
+        # Grabbable target object on the floor (24 mm wide x 90 mm tall green block matching 21 mm claw span)
+        target = world.add_body(name="target_cube", pos=[0.35, 0.0, 0.046])
         target.add_freejoint(name="target_free")
         target.add_geom(
             name="target_geom",
             type=mujoco.mjtGeom.mjGEOM_BOX,
-            size=[0.018, 0.018, 0.020],
-            mass=0.04,
+            size=[0.012, 0.012, 0.045],
+            mass=0.030,
             rgba=[0.18, 0.78, 0.42, 1.0],
+            friction=[2.5, 0.05, 0.02],
             contype=1,
             conaffinity=1,
         )
 
-        # Position actuators (1.67 N*m LDX-218/227 torque limit)
+        # Training library objects & obstacles (parked off-arena until deployed via DeploySceneEvent)
+        bottle = world.add_body(name="prop_bottle", pos=[-2.0, 0.0, 0.046])
+        bottle.add_freejoint(name="prop_bottle_free")
+        bottle.add_geom(
+            name="prop_bottle_g",
+            type=mujoco.mjtGeom.mjGEOM_CYLINDER,
+            size=[0.012, 0.045, 0.0],
+            mass=0.030,
+            rgba=[0.88, 0.20, 0.20, 1.0],
+            friction=[2.5, 0.05, 0.02],
+            contype=1,
+            conaffinity=1,
+        )
+        ball = world.add_body(name="prop_ball", pos=[-2.2, 0.0, 0.025])
+        ball.add_freejoint(name="prop_ball_free")
+        ball.add_geom(
+            name="prop_ball_g",
+            type=mujoco.mjtGeom.mjGEOM_SPHERE,
+            size=[0.014, 0.0, 0.0],
+            mass=0.025,
+            rgba=[0.20, 0.55, 0.90, 1.0],
+            friction=[2.5, 0.05, 0.02],
+            contype=1,
+            conaffinity=1,
+        )
+        crate = world.add_body(name="obs_crate", pos=[-2.4, 0.0, 0.045])
+        crate.add_freejoint(name="obs_crate_free")
+        crate.add_geom(
+            name="obs_crate_g",
+            type=mujoco.mjtGeom.mjGEOM_BOX,
+            size=[0.05, 0.05, 0.045],
+            mass=0.35,
+            rgba=[0.55, 0.40, 0.24, 1.0],
+            contype=1,
+            conaffinity=1,
+        )
+        wall = world.add_body(name="obs_wall", pos=[-2.6, 0.0, 0.060])
+        wall.add_freejoint(name="obs_wall_free")
+        wall.add_geom(
+            name="obs_wall_g",
+            type=mujoco.mjtGeom.mjGEOM_BOX,
+            size=[0.03, 0.22, 0.060],
+            mass=0.80,
+            rgba=[0.35, 0.36, 0.38, 1.0],
+            contype=1,
+            conaffinity=1,
+        )
+
+        # Position actuators (1.67 N*m LDX-218/227 torque limit, crisp kp=75 for jump/stance)
         for jname in self._default_targets():
             act = spec.add_actuator(
                 name=f"act_{jname}",
@@ -409,13 +509,39 @@ class SimPlugin(plugin.SimPlugin):
                 gaintype=mujoco.mjtGain.mjGAIN_FIXED,
                 biastype=mujoco.mjtBias.mjBIAS_AFFINE,
             )
-            act.gainprm[0] = 32.0
-            act.biasprm[1] = -32.0
-            act.biasprm[2] = -1.8
+            act.gainprm[0] = 75.0
+            act.biasprm[1] = -75.0
+            act.biasprm[2] = -0.25
             act.forcerange = [-SERVO_MAX_TORQUE, SERVO_MAX_TORQUE]
             act.forcelimited = True
 
         return spec
+
+    def _raycast_m(self, model: mujoco.MjModel, data: mujoco.MjData, site_name: str, min_m: float, max_m: float) -> float:
+        sid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_SITE, site_name)
+        if sid < 0:
+            return -1.0
+        pos = data.site_xpos[sid]
+        dir_vec = data.site_xmat[sid].reshape(3, 3) @ np.array([1.0, 0.0, 0.0])
+        geomid = np.array([-1], dtype=np.int32)
+        dist = float(mujoco.mj_ray(model, data, pos, dir_vec, None, 1, -1, geomid))
+        if dist < 0.0 or dist < min_m or dist > max_m:
+            return -1.0
+        return dist
+
+    def _detect_target_in_turret_cam(self, model: mujoco.MjModel, data: mujoco.MjData) -> tuple[bool, float]:
+        hid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "turret_head")
+        tid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, self.active_target)
+        if hid < 0 or tid < 0:
+            return False, 0.0
+        rel = data.xmat[hid].reshape(3, 3).T @ (data.xpos[tid] - data.xpos[hid])
+        if rel[0] <= 0.05:
+            return False, 0.0
+        yaw_err = math.atan2(rel[1], rel[0])
+        if abs(yaw_err) > 0.55:
+            return False, 0.0
+        cx = max(-1.0, min(1.0, -rel[1] / (rel[0] * 0.62)))
+        return True, float(cx)
 
     def _apply_pose(self, model: mujoco.MjModel, data: mujoco.MjData) -> None:
         for jname, angle in self._default_targets().items():
@@ -466,10 +592,21 @@ class SimPlugin(plugin.SimPlugin):
         self.turret_tilt = snapshot.turret_tilt
         self.leg_angles = snapshot.leg_angles
 
+    scene_preset: str | None = None
+    active_target: str = "target_cube"
+    grab_start_time: float | None = None
+
+    @messages.handler
+    def on_deploy_scene(self, event: user_messages.DeploySceneEvent) -> None:
+        self.scene_preset = event.preset
+        self.active_target = event.target_body
+        self.grab_start_time = None
+
     @messages.handler
     def on_reset(self, event: user_messages.ResetSpiderEvent) -> None:
         del event
         self.walk_start_time = None
+        self.grab_start_time = None
         self.reset_requested = True
 
     @messages.handler
@@ -490,12 +627,61 @@ class SimPlugin(plugin.SimPlugin):
             self._apply_pose(model, data)
             return
 
+        if self.scene_preset is not None:
+            preset = self.scene_preset
+            self.scene_preset = None
+            placements = {
+                "Green Cube": {
+                    "target_free": [0.35, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_bottle_free": [-2.0, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_ball_free": [-2.2, 0.0, 0.025, 1, 0, 0, 0],
+                    "obs_crate_free": [-2.4, 0.0, 0.045, 1, 0, 0, 0],
+                    "obs_wall_free": [-2.6, 0.0, 0.060, 1, 0, 0, 0],
+                },
+                "Red Cylinder": {
+                    "target_free": [-2.0, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_bottle_free": [0.35, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_ball_free": [-2.2, 0.0, 0.025, 1, 0, 0, 0],
+                    "obs_crate_free": [-2.4, 0.0, 0.045, 1, 0, 0, 0],
+                    "obs_wall_free": [-2.6, 0.0, 0.060, 1, 0, 0, 0],
+                },
+                "Blue Ball": {
+                    "target_free": [-2.0, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_bottle_free": [-2.1, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_ball_free": [0.35, 0.0, 0.025, 1, 0, 0, 0],
+                    "obs_crate_free": [-2.4, 0.0, 0.045, 1, 0, 0, 0],
+                    "obs_wall_free": [-2.6, 0.0, 0.060, 1, 0, 0, 0],
+                },
+                "Multi-Object": {
+                    "target_free": [0.35, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_bottle_free": [0.42, 0.16, 0.046, 1, 0, 0, 0],
+                    "prop_ball_free": [0.38, -0.15, 0.025, 1, 0, 0, 0],
+                    "obs_crate_free": [-2.4, 0.0, 0.045, 1, 0, 0, 0],
+                    "obs_wall_free": [-2.6, 0.0, 0.060, 1, 0, 0, 0],
+                },
+                "Obstacle Course": {
+                    "target_free": [0.65, 0.0, 0.046, 1, 0, 0, 0],
+                    "prop_bottle_free": [0.45, -0.22, 0.046, 1, 0, 0, 0],
+                    "prop_ball_free": [0.55, 0.24, 0.025, 1, 0, 0, 0],
+                    "obs_crate_free": [0.34, 0.14, 0.045, 1, 0, 0, 0],
+                    "obs_wall_free": [0.45, -0.28, 0.060, 1, 0, 0, 0],
+                },
+            }.get(preset, {})
+            for jname, qvals in placements.items():
+                jid = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_JOINT, jname)
+                if jid >= 0:
+                    adr = model.jnt_qposadr[jid]
+                    data.qpos[adr : adr + 7] = qvals
+                    vadr = model.jnt_dofadr[jid]
+                    data.qvel[vadr : vadr + 6] = 0.0
+            mujoco.mj_forward(model, data)
+
         targets = self._default_targets()
         if self.action_start_time is None:
             self.action_start_time = float(data.time)
         act_t = float(data.time) - self.action_start_time
 
-        if self.action in ("Walk", "Run", "Turn Left", "Turn Right") or self.walking:
+        if self.action in ("Walk", "Walk Back", "Run", "Turn Left", "Turn Right") or self.walking:
             if self.walk_start_time is None:
                 self.walk_start_time = float(data.time)
             freq = 2.6 if self.action == "Run" else self.step_freq
@@ -512,6 +698,8 @@ class SimPlugin(plugin.SimPlugin):
                 l_dir, r_dir = -1.0, 1.0
             elif self.action == "Turn Right":
                 l_dir, r_dir = 1.0, -1.0
+            elif self.action == "Walk Back":
+                l_dir, r_dir = 1.0, 1.0
             else:
                 l_dir, r_dir = -1.0, -1.0
 
@@ -535,12 +723,14 @@ class SimPlugin(plugin.SimPlugin):
                 targets[f"{leg}_hip_pitch"] = -0.35
                 targets[f"{leg}_knee_pitch"] = 1.15
         elif self.action == "Jump":
-            # Periodic jump cycle: crouch (0..0.35s) -> push-off (0.35..0.55s) -> tuck/land (0.55..1.1s)
-            cycle = act_t % 1.25
-            if cycle < 0.35:
-                hp, kp = -0.75, 1.75
-            elif cycle < 0.55:
-                hp, kp = 0.45, 0.15
+            # Physics jump tuned for 1.67 N*m LDX-218 servos: crouch -> full push-off -> mid-air tuck -> land
+            cycle = act_t % 1.45
+            if cycle < 0.40:
+                hp, kp = -0.55, 1.45
+            elif cycle < 0.72:
+                hp, kp = 0.85, -0.15
+            elif cycle < 0.95:
+                hp, kp = -0.55, 1.45
             else:
                 hp, kp = -0.35, 1.15
             for leg in ("fl", "fr", "rl", "rr"):
@@ -553,6 +743,38 @@ class SimPlugin(plugin.SimPlugin):
             targets["fl_hip_yaw"] = 0.45 * math.sin(6.0 * act_t)
             targets["fl_hip_pitch"] = -1.05
             targets["fl_knee_pitch"] = 0.25
+        elif self.action == "Auto Grab":
+            detected, cx = self._detect_target_in_turret_cam(model, data)
+            b_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "spider_body")
+            t_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, self.active_target)
+            dist_xy = float(np.linalg.norm(data.xpos[t_id][:2] - data.xpos[b_id][:2]))
+            for leg in ("fl", "fr", "rl", "rr"):
+                targets[f"{leg}_hip_pitch"] = -0.35
+                targets[f"{leg}_knee_pitch"] = 1.15
+            if not detected:
+                self.turret_pan = 1.2 * math.sin(1.4 * act_t)
+            else:
+                self.turret_pan = max(-1.8, min(1.8, self.turret_pan - 0.08 * cx))
+                if dist_xy > 0.244 and self.grab_start_time is None:
+                    phi = 2.0 * math.pi * self.step_freq * act_t
+                    swing_a = math.sin(phi)
+                    lift_a = max(0.0, math.cos(phi))
+                    lift_b = max(0.0, -math.cos(phi))
+                    steer = max(-0.5, min(0.5, self.turret_pan))
+                    l_dir = -1.0 - steer
+                    r_dir = -1.0 + steer
+                    targets["fl_hip_yaw"] = l_dir * self.stride_rad * swing_a
+                    targets["fl_hip_pitch"] = -0.35 - self.lift_rad * lift_a
+                    targets["fl_knee_pitch"] = 1.15 - 0.35 * self.lift_rad * lift_a
+                    targets["rr_hip_yaw"] = -r_dir * self.stride_rad * swing_a
+                    targets["rr_hip_pitch"] = -0.35 - self.lift_rad * lift_a
+                    targets["rr_knee_pitch"] = 1.15 - 0.35 * self.lift_rad * lift_a
+                    targets["fr_hip_yaw"] = r_dir * self.stride_rad * swing_a
+                    targets["fr_hip_pitch"] = -0.35 - self.lift_rad * lift_b
+                    targets["fr_knee_pitch"] = 1.15 - 0.35 * self.lift_rad * lift_b
+                    targets["rl_hip_yaw"] = -l_dir * self.stride_rad * swing_a
+                    targets["rl_hip_pitch"] = -0.35 - self.lift_rad * lift_b
+                    targets["rl_knee_pitch"] = 1.15 - 0.35 * self.lift_rad * lift_b
         else:
             for li, leg in enumerate(("fl", "fr", "rl", "rr")):
                 targets[f"{leg}_hip_yaw"] = self.leg_angles[li * 3 + 0]
@@ -565,9 +787,44 @@ class SimPlugin(plugin.SimPlugin):
                 targets[f"{leg}_hip_pitch"] = -0.35
                 targets[f"{leg}_knee_pitch"] = 1.15
             targets["arm_yaw"] = 0.0
-            targets["arm_shoulder"] = 0.75
-            targets["arm_elbow"] = 0.35
-            claw_ang = 0.02 if (act_t % 2.0) > 0.8 else 0.42
+            targets["arm_shoulder"] = 0.40
+            targets["arm_elbow"] = 0.10
+            claw_ang = -0.15 if (act_t % 2.0) > 0.8 else 0.58
+        elif self.action == "Auto Grab":
+            detected, _ = self._detect_target_in_turret_cam(model, data)
+            b_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "spider_body")
+            t_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, self.active_target)
+            dist_xy = float(np.linalg.norm(data.xpos[t_id][:2] - data.xpos[b_id][:2]))
+            rel_t = data.xmat[b_id].reshape(3, 3).T @ (data.xpos[t_id] - data.xpos[b_id])
+            aim_yaw = math.atan2(rel_t[1], max(0.05, rel_t[0] - 0.106))
+            targets["arm_yaw"] = max(-1.0, min(1.0, aim_yaw))
+            if (detected and dist_xy <= 0.244) or self.grab_start_time is not None:
+                if self.grab_start_time is None:
+                    self.grab_start_time = float(data.time)
+                gt = float(data.time) - self.grab_start_time
+                is_ball = self.active_target == "prop_ball"
+                down_sh = 0.54 if is_ball else 0.40
+                down_el = 0.18 if is_ball else 0.10
+                if gt < 0.45:
+                    # Lower wide-open claw around target
+                    targets["arm_shoulder"] = down_sh
+                    targets["arm_elbow"] = down_el
+                    claw_ang = 0.58
+                elif gt < 0.95:
+                    # Squeeze grip pads firmly onto target
+                    targets["arm_shoulder"] = down_sh
+                    targets["arm_elbow"] = down_el
+                    claw_ang = -0.24
+                else:
+                    # Lift grabbed object high into the air!
+                    targets["arm_shoulder"] = -0.55
+                    targets["arm_elbow"] = -0.15
+                    claw_ang = -0.24
+            else:
+                # Hold arm raised & wide open while walking so it never knocks the target over!
+                targets["arm_shoulder"] = -0.35
+                targets["arm_elbow"] = -0.10
+                claw_ang = 0.58
         else:
             targets["arm_yaw"] = self.arm_yaw
             targets["arm_shoulder"] = 0.85 * self.arm_reach
@@ -589,9 +846,16 @@ class SimPlugin(plugin.SimPlugin):
     def on_post_step(self, event: messages.PostStepEvent) -> None:
         model, data = event.model, event.data
         b_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "spider_body")
-        t_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, "target_cube")
+        t_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_BODY, self.active_target)
         dist = float(np.linalg.norm(data.xpos[t_id][:2] - data.xpos[b_id][:2]))
         max_tau = float(np.max(np.abs(data.actuator_force))) if model.nu > 0 else 0.0
+        xt_s1_m = self._raycast_m(model, data, "xt_s1_site", 0.30, 30.0)
+        us100_m = self._raycast_m(model, data, "us100_site", 0.02, 4.5)
+        detected, cx = self._detect_target_in_turret_cam(model, data)
+        if self.action == "Auto Grab":
+            auto_state = "GRAB" if (detected and dist <= 0.25) else ("APPROACH" if detected else "SCAN")
+        else:
+            auto_state = self.action.upper()
 
         self.handle.send_to_viewer(
             user_messages.SpiderTelemetry(
@@ -600,5 +864,10 @@ class SimPlugin(plugin.SimPlugin):
                 body_height=float(data.xpos[b_id][2]),
                 target_dist=dist,
                 max_torque=max_tau,
+                xt_s1_m=xt_s1_m,
+                us100_m=us100_m,
+                cam_detected=detected,
+                cam_cx=cx,
+                auto_state=auto_state,
             )
         )

@@ -36,6 +36,8 @@ def parse_voice_command(text: str, wake_word: str = "spider") -> VoiceIntent | N
         return VoiceIntent(action="Scan", target_label=target or "bottle", raw_text=text)
     if "run" in clean or "sprint" in clean or "fast" in clean:
         return VoiceIntent(action="Run", raw_text=text)
+    if any(k in clean for k in ("walk back", "backward", "reverse", "back up")):
+        return VoiceIntent(action="Walk Back", raw_text=text)
     if "walk" in clean or "forward" in clean or "advance" in clean:
         return VoiceIntent(action="Walk", raw_text=text)
     if "turn left" in clean or clean == "left":

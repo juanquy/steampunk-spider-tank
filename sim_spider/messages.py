@@ -9,7 +9,7 @@ class SpiderControl(messages.Snapshot):
     """UI -> sim: live walking gait, grabber arm, and camera turret controls."""
 
     walking: bool = False
-    action: str = "Idle"      # Idle, Stand, Walk, Run, Turn Left, Turn Right, Jump, Wave, Grab
+    action: str = "Idle"      # Idle, Stand, Walk, Walk Back, Run, Turn Left, Turn Right, Jump, Wave, Grab
     step_freq: float = 1.5
     stride_rad: float = 0.28
     lift_rad: float = 0.45
@@ -27,6 +27,14 @@ class ResetSpiderEvent(messages.Event):
 
 
 @dataclasses.dataclass(frozen=True)
+class DeploySceneEvent(messages.Event):
+    """UI -> sim: deploy a training object/obstacle preset into the arena."""
+
+    preset: str = "Green Cube"  # Green Cube, Red Cylinder, Blue Ball, Multi-Object, Obstacle Course
+    target_body: str = "target_cube"
+
+
+@dataclasses.dataclass(frozen=True)
 class BakeEvent(messages.Event):
     """UI -> sim: write current MjSpec to sim_spider/scene.xml."""
 
@@ -40,3 +48,8 @@ class SpiderTelemetry(messages.Snapshot):
     body_height: float = 0.0
     target_dist: float = 0.0
     max_torque: float = 0.0
+    xt_s1_m: float = -1.0
+    us100_m: float = -1.0
+    cam_detected: bool = False
+    cam_cx: float = 0.0
+    auto_state: str = "IDLE"
